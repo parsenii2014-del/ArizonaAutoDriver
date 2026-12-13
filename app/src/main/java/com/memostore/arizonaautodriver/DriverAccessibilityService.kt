@@ -2,11 +2,19 @@ package com.memostore.arizonaautodriver
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.graphics.Color
 import android.graphics.Path
+import android.graphics.PixelFormat
 import android.graphics.Rect
+import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import android.widget.TextView
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -26,15 +34,21 @@ class DriverAccessibilityService : AccessibilityService() {
     private var lastEventAt = 0L
     private var lastX = -1
     private var lastY = -1
+    private var overlay: TextView? = null
+    private var windowManager: WindowManager? = null
 
-    override fun onServiceConnected() { instance = this }
+    override fun onServiceConnected() {
+        instance = this
+        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+    }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (!recording || event == null) return
         if (event.eventType != AccessibilityEvent.TYPE_VIEW_CLICKED &&
-            event.eventType != AccessibilityEvent.TYPE_VIEW_SELECTED) return
+            event.eventType != AccessibilityEvent.TYPE_VIEW_SELECTED &&
+            event.eventType != AccessibilityEvent.TYPE_VIEW_LONG_CLICKED) return
         val now = System.currentTimeMillis()
-        if (now - lastEventAt < 120) return
+        if (now - lastEventAt < 100) return
         val node = event.source ?: return
         val bounds = Rect()
         node.getBoundsInScreen(bounds)
@@ -42,9 +56,10 @@ class DriverAccessibilityService : AccessibilityService() {
         if (bounds.isEmpty || bounds.width() <= 0 || bounds.height() <= 0) return
         val x = bounds.centerX()
         val y = bounds.centerY()
-        if (x == lastX && y == lastY && now - lastEventAt < 700) return
-        val delay = if (lastEventAt == 0L) 350L else (now - lastEventAt).coerceIn(100L, 5000L)
-        recorded.add(Step(x, y, 90L, delay))
+        if (x == lastX && y == lastY && now - lastEventAt < 650) return
+        val delay = if (lastEventAt == 0L) 350L else (now - lastEventAt).coerceIn(80L, 8000L)
+        val hold = if (event.eventType == AccessibilityEvent.TYPE_VIEW_LONG_CLICKED) 700L else 90L
+        recorded.add(Step(x, y, hold, delay))
         lastEventAt = now
         lastX = x
         lastY = y
@@ -59,14 +74,80 @@ class DriverAccessibilityService : AccessibilityService() {
         lastX = -1
         lastY = -1
         recording = true
+        showRecordingOverlay()
     }
 
     fun stopRecording(): List<Step> {
         recording = false
+        removeOverlay()
         return recorded.toList()
     }
 
     fun isRecording() = recording
+
+    private fun showRecordingOverlay() {
+        if (overlay != null) return
+        val button = TextView(this).apply {
+            text = "■  STOP + SAVE"
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding(dp(15), dp(12), dp(15), dp(12))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(116, 49, 165))
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1), Color.rgb(204, 170, 255))
+            }
+            elevation = dp(8).toFloat()
+            setOnClickListener { saveRecordingFromOverlay() }
+        }
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.END
+            x = dp(16)
+            y = dp(90)
+        }
+        try {
+            windowManager?.addView(button, params)
+            overlay = button
+        } catch (_: Exception) { overlay = null }
+    }
+
+    private fun saveRecordingFromOverlay() {
+        val steps = stopRecording()
+        if (steps.isEmpty()) {
+            overlay?.text = "НЕТ СОБЫТИЙ"
+            handler.postDelayed({ removeOverlay() }, 1400)
+            return
+        }
+        val prefs = getSharedPreferences("routes_store", MODE_PRIVATE)
+        val array = try { JSONArray(prefs.getString("routes", "[]")) } catch (_: Exception) { JSONArray() }
+        val id = System.currentTimeMillis()
+        val stepArray = JSONArray()
+        steps.forEach { stepArray.put(it.json()) }
+        val routeObject = JSONObject()
+            .put("id", id)
+            .put("name", "Маршрут ${array.length() + 1}")
+            .put("steps", stepArray)
+        array.put(0, routeObject)
+        prefs.edit().putString("routes", array.toString()).putLong("selected", id).apply()
+        val button = overlay
+        if (button != null) {
+            button.text = "✓  SAVED ${steps.size}"
+            handler.postDelayed({ removeOverlay() }, 1200)
+        }
+    }
+
+    private fun removeOverlay() {
+        val view = overlay ?: return
+        try { windowManager?.removeView(view) } catch (_: Exception) {}
+        overlay = null
+    }
 
     fun play(steps: List<Step>, repeat: Boolean = false) {
         if (steps.isEmpty()) return
@@ -120,8 +201,11 @@ class DriverAccessibilityService : AccessibilityService() {
         handler.removeCallbacksAndMessages(null)
     }
 
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+
     override fun onDestroy() {
         recording = false
+        removeOverlay()
         stopPlayback()
         if (instance === this) instance = null
         super.onDestroy()
