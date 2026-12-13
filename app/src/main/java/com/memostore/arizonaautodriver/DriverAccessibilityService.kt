@@ -96,6 +96,7 @@ class DriverAccessibilityService : AccessibilityService() {
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     if (gesturePath != null && event.actionMasked == MotionEvent.ACTION_UP) {
                         gesturePath?.lineTo(event.x, event.y)
+                        gesturePoints.add(event.x.toInt() to event.y.toInt())
                         gestureLastX = event.x
                         gestureLastY = event.y
                         val duration = (android.os.SystemClock.uptimeMillis() - gestureStartedAt).coerceIn(40L, 10000L)
