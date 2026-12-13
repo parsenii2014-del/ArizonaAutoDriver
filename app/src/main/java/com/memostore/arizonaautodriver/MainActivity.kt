@@ -240,7 +240,7 @@ class MainActivity : Activity() {
                 val delete = action("УДАЛИТЬ", Color.rgb(91, 43, 57), 43)
                 delete.setOnClickListener { deleteRoute(route) }
                 actions.addView(select, LinearLayout.LayoutParams(0, dp(43), 1f).apply { marginEnd = dp(4) })
-                actions.addView(rename, LinearLayout.LayoutParams(0, dp(43), .65f).apply { marginHorizontal = dp(3) })
+                actions.addView(rename, LinearLayout.LayoutParams(0, dp(43), .65f).apply { marginStart = dp(3); marginEnd = dp(3) })
                 actions.addView(delete, LinearLayout.LayoutParams(0, dp(43), .9f).apply { marginStart = dp(4) })
                 item.addView(actions)
                 space(body, 10)
@@ -363,7 +363,7 @@ class MainActivity : Activity() {
                 background = if (tab == index) shape(Color.rgb(65, 44, 98), 13) else null
                 setOnClickListener { showTab(index) }
             }
-            nav.addView(item, LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginHorizontal = dp(4) })
+            nav.addView(item, LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginStart = dp(4); marginEnd = dp(4) })
         }
     }
 
