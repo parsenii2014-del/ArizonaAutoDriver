@@ -19,8 +19,19 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 class DriverAccessibilityService : AccessibilityService() {
-    data class Step(val x: Int, val y: Int, val holdMs: Long = 90L, val delayMs: Long = 350L) {
-        fun json() = JSONObject().put("x", x).put("y", y).put("hold", holdMs).put("delay", delayMs)
+    data class Step(
+        val x: Int,
+        val y: Int,
+        val holdMs: Long = 90L,
+        val delayMs: Long = 350L,
+        val endX: Int? = null,
+        val endY: Int? = null
+    ) {
+        fun json(): JSONObject {
+            val item = JSONObject().put("x", x).put("y", y).put("hold", holdMs).put("delay", delayMs)
+            if (endX != null && endY != null) item.put("endX", endX).put("endY", endY)
+            return item
+        }
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -182,9 +193,12 @@ class DriverAccessibilityService : AccessibilityService() {
             if (loop) index = 0 else { running = false; return }
         }
         val step = route[index++]
-        val path = Path().apply { moveTo(step.x.toFloat(), step.y.toFloat()) }
+        val path = Path().apply {
+            moveTo(step.x.toFloat(), step.y.toFloat())
+            if (step.endX != null && step.endY != null) lineTo(step.endX.toFloat(), step.endY.toFloat())
+        }
         val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0, step.holdMs.coerceIn(40L, 1000L)))
+            .addStroke(GestureDescription.StrokeDescription(path, 0, step.holdMs.coerceIn(40L, 10000L)))
             .build()
         val accepted = dispatchGesture(gesture, object : GestureResultCallback() {
             override fun onCompleted(gestureDescription: GestureDescription?) {
