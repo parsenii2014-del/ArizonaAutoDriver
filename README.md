@@ -2,12 +2,12 @@
 
 Android utility for building, managing and replaying accessibility-based action routes.
 
-## Version 0.4.0
+## Version 0.4.1
 - Dark purple dashboard with Home, Routes and Settings tabs.
 - Floating **STOP + SAVE** control while recording.
 - Local route library with rename, delete and selection.
 - Route step editor: edit coordinates, hold duration and delay; add taps or swipes; reorder and remove steps.
-- Playback with pause, resume, stop and repeat loop.
+- Playback with pause, resume, stop and repeat loop, including a floating pause/stop control over the game.
 - JSON import/export for a route or the complete library.
 - Route playback uses Android AccessibilityService gesture dispatch.
 
