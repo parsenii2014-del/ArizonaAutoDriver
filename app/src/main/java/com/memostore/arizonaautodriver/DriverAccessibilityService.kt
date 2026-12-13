@@ -168,18 +168,23 @@ class DriverAccessibilityService : AccessibilityService() {
         loop = repeat
         paused = false
         running = true
+        showPlaybackOverlay()
         runNext()
     }
 
     fun setLoop(enabled: Boolean) { loop = enabled }
 
     fun pausePlayback() {
-        if (running) paused = true
+        if (running) {
+            paused = true
+            overlay?.text = "▶  ПРОДОЛЖИТЬ"
+        }
     }
 
     fun resumePlayback() {
         if (running && paused) {
             paused = false
+            overlay?.text = "Ⅱ  ПАУЗА  •  УДЕРЖИВАЙ ДЛЯ СТОП"
             runNext()
         }
     }
@@ -190,7 +195,7 @@ class DriverAccessibilityService : AccessibilityService() {
     private fun runNext() {
         if (!running || paused) return
         if (index >= route.size) {
-            if (loop) index = 0 else { running = false; return }
+            if (loop) index = 0 else { running = false; removeOverlay(); return }
         }
         val step = route[index++]
         val path = Path().apply {
@@ -213,6 +218,43 @@ class DriverAccessibilityService : AccessibilityService() {
         running = false
         paused = false
         handler.removeCallbacksAndMessages(null)
+        removeOverlay()
+    }
+
+    private fun showPlaybackOverlay() {
+        removeOverlay()
+        val button = TextView(this).apply {
+            text = "Ⅱ  ПАУЗА  •  УДЕРЖИВАЙ ДЛЯ СТОП"
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding(dp(14), dp(11), dp(14), dp(11))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(67, 49, 112))
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1), Color.rgb(180, 145, 255))
+            }
+            elevation = dp(8).toFloat()
+            setOnClickListener {
+                if (paused) resumePlayback() else pausePlayback()
+            }
+            setOnLongClickListener { stopPlayback(); true }
+        }
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.END
+            x = dp(16)
+            y = dp(90)
+        }
+        try {
+            windowManager?.addView(button, params)
+            overlay = button
+        } catch (_: Exception) { overlay = null }
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
