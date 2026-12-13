@@ -88,9 +88,9 @@ class DriverAccessibilityService : AccessibilityService() {
         showRecordingOverlay()
     }
 
-    fun stopRecording(): List<Step> {
+    fun stopRecording(keepOverlay: Boolean = false): List<Step> {
         recording = false
-        removeOverlay()
+        if (!keepOverlay) removeOverlay()
         return recorded.toList()
     }
 
@@ -130,7 +130,8 @@ class DriverAccessibilityService : AccessibilityService() {
     }
 
     private fun saveRecordingFromOverlay() {
-        val steps = stopRecording()
+        val button = overlay
+        val steps = stopRecording(keepOverlay = true)
         if (steps.isEmpty()) {
             overlay?.text = "НЕТ СОБЫТИЙ"
             handler.postDelayed({ removeOverlay() }, 1400)
@@ -147,7 +148,6 @@ class DriverAccessibilityService : AccessibilityService() {
             .put("steps", stepArray)
         array.put(0, routeObject)
         prefs.edit().putString("routes", array.toString()).putLong("selected", id).apply()
-        val button = overlay
         if (button != null) {
             button.text = "✓  SAVED ${steps.size}"
             handler.postDelayed({ removeOverlay() }, 1200)
