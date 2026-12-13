@@ -83,7 +83,7 @@ class MainActivity : Activity() {
         }
         hero.addView(text("ARIZONA\nAUTO DRIVER", 25f, Color.WHITE, true))
         space(hero, 8)
-        hero.addView(text("Записывай доступные игровые действия и сохраняй их в маршруты.", 14f, Color.rgb(224, 216, 240), false))
+        hero.addView(text("Записывай касания и движения пальца, сохраняй и повторяй их в маршрутах.", 14f, Color.rgb(224, 216, 240), false))
         space(hero, 14)
         hero.addView(text(if (recording) "●  ИДЁТ ЗАПИСЬ СОБЫТИЙ" else "●  ГОТОВО К РАБОТЕ", 11f,
             if (recording) Color.rgb(255, 190, 100) else Color.rgb(153, 240, 190), true))
@@ -94,7 +94,7 @@ class MainActivity : Activity() {
         val recordCard = card()
         recordCard.addView(text("СОЗДАТЬ НОВЫЙ МАРШРУТ", 14f, Color.WHITE, true))
         space(recordCard, 6)
-        recordCard.addView(text("После старта появится плавающая кнопка STOP + SAVE поверх игры. Сохраняются события, которые Android передаёт службе; доступность игровых касаний зависит от самой игры.", 13f, muted, false))
+        recordCard.addView(text("Запись захватывает касания и свайпы через системный контроллер Android. Жесты передаются обратно в игру после захвата; во время записи управление может ощущаться с небольшой задержкой.", 13f, muted, false))
         space(recordCard, 13)
         val start = action(if (recording) "●  ЗАПИСЬ УЖЕ ИДЁТ" else "●  НАЧАТЬ ЗАПИСЬ", purple, 54)
         start.isEnabled = !recording
@@ -305,7 +305,8 @@ class MainActivity : Activity() {
                     (f[4].text.toString().toLongOrNull() ?: old.holdMs).coerceIn(40L, 10000L),
                     (f[5].text.toString().toLongOrNull() ?: old.delayMs).coerceIn(0L, 30000L),
                     f[2].text.toString().toIntOrNull(),
-                    f[3].text.toString().toIntOrNull()
+                    f[3].text.toString().toIntOrNull(),
+                    old.points
                 )
             }
             current.clear()
@@ -427,7 +428,13 @@ class MainActivity : Activity() {
                 s.optLong("hold", 90L).coerceIn(40L, 10000L),
                 s.optLong("delay", 350L).coerceIn(0L, 30000L),
                 if (s.has("endX")) s.optInt("endX") else null,
-                if (s.has("endY")) s.optInt("endY") else null
+                if (s.has("endY")) s.optInt("endY") else null,
+                s.optJSONArray("points")?.let { pts ->
+                    (0 until pts.length()).mapNotNull { i ->
+                        val pair = pts.optJSONArray(i) ?: return@mapNotNull null
+                        if (pair.length() < 2) null else pair.optInt(0) to pair.optInt(1)
+                    }
+                } ?: emptyList()
             ))
         }
         if (steps.isEmpty()) return null
@@ -479,7 +486,7 @@ class MainActivity : Activity() {
         val about = card()
         about.addView(text("О ПРОЕКТЕ", 12f, muted, true))
         space(about, 8)
-        about.addView(text("Arizona AutoDriver 0.3.0", 18f, Color.WHITE, true))
+        about.addView(text("Arizona AutoDriver 0.5.0", 18f, Color.WHITE, true))
         space(about, 6)
         about.addView(text("Маршруты сохраняются локально. Запись зависит от того, какие события Android предоставляет службе специальных возможностей. Некоторые игры не передают игровые касания как события доступности.", 13f, muted, false))
         body.addView(about)
@@ -509,7 +516,17 @@ class MainActivity : Activity() {
             val steps = mutableListOf<DriverAccessibilityService.Step>()
             for (j in 0 until stepsJson.length()) {
                 val s = stepsJson.optJSONObject(j) ?: continue
-                steps.add(DriverAccessibilityService.Step(s.optInt("x"), s.optInt("y"), s.optLong("hold", 90), s.optLong("delay", 350), if (s.has("endX")) s.optInt("endX") else null, if (s.has("endY")) s.optInt("endY") else null))
+                steps.add(DriverAccessibilityService.Step(
+                    s.optInt("x"), s.optInt("y"), s.optLong("hold", 90), s.optLong("delay", 350),
+                    if (s.has("endX")) s.optInt("endX") else null,
+                    if (s.has("endY")) s.optInt("endY") else null,
+                    s.optJSONArray("points")?.let { pts ->
+                        (0 until pts.length()).mapNotNull { i ->
+                            val pair = pts.optJSONArray(i) ?: return@mapNotNull null
+                            if (pair.length() < 2) null else pair.optInt(0) to pair.optInt(1)
+                        }
+                    } ?: emptyList()
+                ))
             }
             if (steps.isNotEmpty()) routes.add(SavedRoute(obj.optLong("id"), obj.optString("name", "Маршрут"), steps))
         }
