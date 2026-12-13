@@ -28,11 +28,17 @@ class DriverAccessibilityService : AccessibilityService() {
         val holdMs: Long = 90L,
         val delayMs: Long = 350L,
         val endX: Int? = null,
-        val endY: Int? = null
+        val endY: Int? = null,
+        val points: List<Pair<Int, Int>> = emptyList()
     ) {
         fun json(): JSONObject {
             val item = JSONObject().put("x", x).put("y", y).put("hold", holdMs).put("delay", delayMs)
             if (endX != null && endY != null) item.put("endX", endX).put("endY", endY)
+            if (points.isNotEmpty()) {
+                val path = JSONArray()
+                points.forEach { path.put(JSONArray().put(it.first).put(it.second)) }
+                item.put("points", path)
+            }
             return item
         }
     }
@@ -53,6 +59,7 @@ class DriverAccessibilityService : AccessibilityService() {
     private var touchController: TouchInteractionController? = null
     private var rawCaptureEnabled = false
     private var gesturePath: Path? = null
+    private val gesturePoints = mutableListOf<Pair<Int, Int>>()
     private var gestureStartX = 0f
     private var gestureStartY = 0f
     private var gestureLastX = 0f
@@ -67,6 +74,8 @@ class DriverAccessibilityService : AccessibilityService() {
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     gesturePath = Path().apply { moveTo(event.x, event.y) }
+                    gesturePoints.clear()
+                    gesturePoints.add(event.x.toInt() to event.y.toInt())
                     gestureStartX = event.x
                     gestureStartY = event.y
                     gestureLastX = event.x
@@ -77,8 +86,10 @@ class DriverAccessibilityService : AccessibilityService() {
                     val path = gesturePath ?: return
                     for (i in 0 until event.historySize) {
                         path.lineTo(event.getHistoricalX(i), event.getHistoricalY(i))
+                        gesturePoints.add(event.getHistoricalX(i).toInt() to event.getHistoricalY(i).toInt())
                     }
                     path.lineTo(event.x, event.y)
+                    gesturePoints.add(event.x.toInt() to event.y.toInt())
                     gestureLastX = event.x
                     gestureLastY = event.y
                 }
@@ -94,12 +105,14 @@ class DriverAccessibilityService : AccessibilityService() {
                             kotlin.math.abs(gestureLastY - gestureStartY) > 12f
                         val step = Step(gestureStartX.toInt(), gestureStartY.toInt(), duration, delay,
                             if (swipe) gestureLastX.toInt() else null,
-                            if (swipe) gestureLastY.toInt() else null)
+                            if (swipe) gestureLastY.toInt() else null,
+                            if (swipe) gesturePoints.toList() else emptyList())
                         recorded.add(step)
                         pendingForward = step
                         lastCapturedAt = now
                     }
                     gesturePath = null
+                    gesturePoints.clear()
                 }
             }
         }
@@ -152,6 +165,7 @@ class DriverAccessibilityService : AccessibilityService() {
         lastCapturedAt = 0L
         pendingForward = null
         gesturePath = null
+        gesturePoints.clear()
         recording = true
         enableRawTouchCapture()
         showRecordingOverlay()
@@ -179,6 +193,7 @@ class DriverAccessibilityService : AccessibilityService() {
         } catch (_: Exception) {}
         rawCaptureEnabled = false
         gesturePath = null
+        gesturePoints.clear()
         pendingForward = null
     }
 
@@ -187,7 +202,9 @@ class DriverAccessibilityService : AccessibilityService() {
         pendingForward = null
         val path = Path().apply {
             moveTo(step.x.toFloat(), step.y.toFloat())
-            if (step.endX != null && step.endY != null) lineTo(step.endX.toFloat(), step.endY.toFloat())
+            if (step.points.isNotEmpty()) {
+                step.points.drop(1).forEach { lineTo(it.first.toFloat(), it.second.toFloat()) }
+            } else if (step.endX != null && step.endY != null) lineTo(step.endX.toFloat(), step.endY.toFloat())
         }
         val gesture = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0, step.holdMs.coerceIn(40L, 10000L)))
