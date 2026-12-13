@@ -10,6 +10,9 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.view.Display
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.accessibilityservice.TouchInteractionController
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
@@ -47,14 +50,76 @@ class DriverAccessibilityService : AccessibilityService() {
     private var lastY = -1
     private var overlay: TextView? = null
     private var windowManager: WindowManager? = null
+    private var touchController: TouchInteractionController? = null
+    private var rawCaptureEnabled = false
+    private var gesturePath: Path? = null
+    private var gestureStartX = 0f
+    private var gestureStartY = 0f
+    private var gestureLastX = 0f
+    private var gestureLastY = 0f
+    private var gestureStartedAt = 0L
+    private var pendingForward: Step? = null
+    private var lastCapturedAt = 0L
+
+    private val touchCallback = object : TouchInteractionController.Callback {
+        override fun onMotionEvent(event: MotionEvent) {
+            if (!recording) return
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    gesturePath = Path().apply { moveTo(event.x, event.y) }
+                    gestureStartX = event.x
+                    gestureStartY = event.y
+                    gestureLastX = event.x
+                    gestureLastY = event.y
+                    gestureStartedAt = android.os.SystemClock.uptimeMillis()
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val path = gesturePath ?: return
+                    for (i in 0 until event.historySize) {
+                        path.lineTo(event.getHistoricalX(i), event.getHistoricalY(i))
+                    }
+                    path.lineTo(event.x, event.y)
+                    gestureLastX = event.x
+                    gestureLastY = event.y
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (gesturePath != null && event.actionMasked == MotionEvent.ACTION_UP) {
+                        gesturePath?.lineTo(event.x, event.y)
+                        gestureLastX = event.x
+                        gestureLastY = event.y
+                        val duration = (android.os.SystemClock.uptimeMillis() - gestureStartedAt).coerceIn(40L, 10000L)
+                        val now = System.currentTimeMillis()
+                        val delay = if (lastCapturedAt == 0L) 350L else (now - lastCapturedAt).coerceIn(50L, 10000L)
+                        val swipe = kotlin.math.abs(gestureLastX - gestureStartX) > 12f ||
+                            kotlin.math.abs(gestureLastY - gestureStartY) > 12f
+                        val step = Step(gestureStartX.toInt(), gestureStartY.toInt(), duration, delay,
+                            if (swipe) gestureLastX.toInt() else null,
+                            if (swipe) gestureLastY.toInt() else null)
+                        recorded.add(step)
+                        pendingForward = step
+                        lastCapturedAt = now
+                    }
+                    gesturePath = null
+                }
+            }
+        }
+
+        override fun onStateChanged(state: Int) {
+            if (state == TouchInteractionController.STATE_CLEAR && recording) forwardCapturedGesture()
+        }
+    }
 
     override fun onServiceConnected() {
         instance = this
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            try { touchController = getTouchInteractionController(Display.DEFAULT_DISPLAY) }
+            catch (_: Exception) { touchController = null }
+        }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (!recording || event == null) return
+        if (!recording || rawCaptureEnabled || event == null) return
         if (event.eventType != AccessibilityEvent.TYPE_VIEW_CLICKED &&
             event.eventType != AccessibilityEvent.TYPE_VIEW_SELECTED &&
             event.eventType != AccessibilityEvent.TYPE_VIEW_LONG_CLICKED) return
@@ -84,12 +149,57 @@ class DriverAccessibilityService : AccessibilityService() {
         lastEventAt = 0L
         lastX = -1
         lastY = -1
+        lastCapturedAt = 0L
+        pendingForward = null
+        gesturePath = null
         recording = true
+        enableRawTouchCapture()
         showRecordingOverlay()
+    }
+
+    private fun enableRawTouchCapture() {
+        if (android.os.Build.VERSION.SDK_INT < 33) return
+        try {
+            val info = serviceInfo
+            info.flags = info.flags or AccessibilityServiceInfo.FLAG_REQUEST_TOUCH_EXPLORATION_MODE
+            setServiceInfo(info)
+            touchController = getTouchInteractionController(Display.DEFAULT_DISPLAY)
+            touchController?.unregisterAllCallbacks()
+            touchController?.registerCallback(null, touchCallback)
+            rawCaptureEnabled = touchController != null
+        } catch (_: Exception) { rawCaptureEnabled = false }
+    }
+
+    private fun disableRawTouchCapture() {
+        try { touchController?.unregisterCallback(touchCallback) } catch (_: Exception) {}
+        try {
+            val info = serviceInfo
+            info.flags = info.flags and AccessibilityServiceInfo.FLAG_REQUEST_TOUCH_EXPLORATION_MODE.inv()
+            setServiceInfo(info)
+        } catch (_: Exception) {}
+        rawCaptureEnabled = false
+        gesturePath = null
+        pendingForward = null
+    }
+
+    private fun forwardCapturedGesture() {
+        val step = pendingForward ?: return
+        pendingForward = null
+        val path = Path().apply {
+            moveTo(step.x.toFloat(), step.y.toFloat())
+            if (step.endX != null && step.endY != null) lineTo(step.endX.toFloat(), step.endY.toFloat())
+        }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, step.holdMs.coerceIn(40L, 10000L)))
+            .build()
+        handler.postDelayed({
+            if (recording || rawCaptureEnabled) dispatchGesture(gesture, null, handler)
+        }, 35L)
     }
 
     fun stopRecording(keepOverlay: Boolean = false): List<Step> {
         recording = false
+        disableRawTouchCapture()
         if (!keepOverlay) removeOverlay()
         return recorded.toList()
     }
@@ -261,6 +371,7 @@ class DriverAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         recording = false
+        disableRawTouchCapture()
         removeOverlay()
         stopPlayback()
         if (instance === this) instance = null
