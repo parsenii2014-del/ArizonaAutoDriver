@@ -285,41 +285,92 @@ class MainActivity : Activity() {
     }
 
     private fun editRouteSteps(route: SavedRoute) {
-        val editor = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(8)) }
-        val fields = mutableListOf<List<EditText>>()
-        route.steps.forEachIndexed { i, step ->
-            editor.addView(text("ШАГ ${i + 1}", 12f, purple, true))
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            fun input(v: String, hintText: String): EditText = EditText(this).apply {
-                setText(v); hint = hintText; textSize = 12f; setTextColor(Color.WHITE)
-                setHintTextColor(muted); inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_SIGNED
-                setSingleLine(true)
-            }
-            val x = input(step.x.toString(), "X")
-            val y = input(step.y.toString(), "Y")
-            val hold = input(step.holdMs.toString(), "Удержание")
-            val delay = input(step.delayMs.toString(), "Пауза")
-            row.addView(x, LinearLayout.LayoutParams(0, dp(48), 1f))
-            row.addView(y, LinearLayout.LayoutParams(0, dp(48), 1f))
-            row.addView(hold, LinearLayout.LayoutParams(0, dp(48), 1.2f))
-            row.addView(delay, LinearLayout.LayoutParams(0, dp(48), 1.2f))
-            editor.addView(row)
-            fields.add(listOf(x, y, hold, delay))
+        data class EditorRow(val fields: List< EditText >)
+        val current = route.steps.toMutableList()
+        val editor = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(8), dp(14), dp(8)) }
+        val rows = mutableListOf<EditorRow>()
+        fun input(value: String, hintText: String): EditText = EditText(this).apply {
+            setText(value); hint = hintText; textSize = 12f; setTextColor(Color.WHITE)
+            setHintTextColor(muted)
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_SIGNED
+            setSingleLine(true)
         }
+        fun capture() {
+            val updated = rows.mapIndexed { index, row ->
+                val old = current[index]
+                val f = row.fields
+                DriverAccessibilityService.Step(
+                    f[0].text.toString().toIntOrNull() ?: old.x,
+                    f[1].text.toString().toIntOrNull() ?: old.y,
+                    (f[4].text.toString().toLongOrNull() ?: old.holdMs).coerceIn(40L, 10000L),
+                    (f[5].text.toString().toLongOrNull() ?: old.delayMs).coerceIn(0L, 30000L),
+                    f[2].text.toString().toIntOrNull(),
+                    f[3].text.toString().toIntOrNull()
+                )
+            }
+            current.clear()
+            current.addAll(updated)
+        }
+        fun render() {
+            editor.removeAllViews()
+            rows.clear()
+            current.forEachIndexed { index, step ->
+                val card = card()
+                card.addView(text("ШАГ ${index + 1}  •  ${if (step.endX != null && step.endY != null) "СВАЙП" else "КАСАНИЕ"}", 12f, purple, true))
+                space(card, 4)
+                val f = listOf(
+                    input(step.x.toString(), "X"),
+                    input(step.y.toString(), "Y"),
+                    input(step.endX?.toString() ?: "", "КОНЕЦ X"),
+                    input(step.endY?.toString() ?: "", "КОНЕЦ Y"),
+                    input(step.holdMs.toString(), "ДЛИТ. мс"),
+                    input(step.delayMs.toString(), "ПАУЗА мс")
+                )
+                val first = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                val second = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                val third = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                first.addView(f[0], LinearLayout.LayoutParams(0, dp(46), 1f))
+                first.addView(f[1], LinearLayout.LayoutParams(0, dp(46), 1f))
+                second.addView(f[2], LinearLayout.LayoutParams(0, dp(46), 1f))
+                second.addView(f[3], LinearLayout.LayoutParams(0, dp(46), 1f))
+                third.addView(f[4], LinearLayout.LayoutParams(0, dp(46), 1f))
+                third.addView(f[5], LinearLayout.LayoutParams(0, dp(46), 1f))
+                card.addView(first); card.addView(second); card.addView(third)
+                val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                val up = action("↑", Color.rgb(65, 51, 84), 36).apply { isEnabled = index > 0 }
+                up.setOnClickListener { capture(); current.add(index - 1, current.removeAt(index)); render() }
+                val down = action("↓", Color.rgb(65, 51, 84), 36).apply { isEnabled = index < current.lastIndex }
+                down.setOnClickListener { capture(); current.add(index + 1, current.removeAt(index)); render() }
+                val remove = action("УДАЛИТЬ ШАГ", Color.rgb(91, 43, 57), 36)
+                remove.setOnClickListener { capture(); current.removeAt(index); render() }
+                controls.addView(up, LinearLayout.LayoutParams(0, dp(36), .6f).apply { marginEnd = dp(4) })
+                controls.addView(down, LinearLayout.LayoutParams(0, dp(36), .6f).apply { marginStart = dp(4); marginEnd = dp(4) })
+                controls.addView(remove, LinearLayout.LayoutParams(0, dp(36), 1.8f).apply { marginStart = dp(4) })
+                card.addView(controls)
+                space(editor, 8)
+                editor.addView(card)
+                rows.add(EditorRow(f))
+            }
+        }
+        render()
+        val addTap = action("+  КАСАНИЕ", Color.rgb(65, 51, 84), 44)
+        addTap.setOnClickListener { capture(); current.add(DriverAccessibilityService.Step(500, 500)); render() }
+        val addSwipe = action("+  СВАЙП", Color.rgb(65, 51, 84), 44)
+        addSwipe.setOnClickListener { capture(); current.add(DriverAccessibilityService.Step(500, 500, 350, 350, 700, 500)); render() }
+        editor.addView(addTap, full())
+        space(editor, 6)
+        editor.addView(addSwipe, full())
         val scroll = ScrollView(this).apply { addView(editor) }
-        AlertDialog.Builder(this).setTitle("Редактор шагов").setView(scroll)
+        AlertDialog.Builder(this).setTitle("Редактор шагов")
+            .setView(scroll)
             .setNegativeButton("Отмена", null)
             .setPositiveButton("Сохранить") { _, _ ->
-                route.steps = fields.mapIndexed { i, f ->
-                    val old = route.steps[i]
-                    DriverAccessibilityService.Step(
-                        f[0].text.toString().toIntOrNull() ?: old.x,
-                        f[1].text.toString().toIntOrNull() ?: old.y,
-                        (f[2].text.toString().toLongOrNull() ?: old.holdMs).coerceIn(40L, 10000L),
-                        (f[3].text.toString().toLongOrNull() ?: old.delayMs).coerceIn(0L, 30000L)
-                    )
-                }
-                saveRoutes(); showTab(1)
+                capture()
+                if (current.isNotEmpty()) {
+                    route.steps = current.toList()
+                    saveRoutes()
+                    showTab(1)
+                } else toast("Добавь хотя бы один шаг")
             }.show()
     }
 
@@ -374,7 +425,9 @@ class MainActivity : Activity() {
             steps.add(DriverAccessibilityService.Step(
                 s.optInt("x"), s.optInt("y"),
                 s.optLong("hold", 90L).coerceIn(40L, 10000L),
-                s.optLong("delay", 350L).coerceIn(0L, 30000L)
+                s.optLong("delay", 350L).coerceIn(0L, 30000L),
+                if (s.has("endX")) s.optInt("endX") else null,
+                if (s.has("endY")) s.optInt("endY") else null
             ))
         }
         if (steps.isEmpty()) return null
@@ -456,7 +509,7 @@ class MainActivity : Activity() {
             val steps = mutableListOf<DriverAccessibilityService.Step>()
             for (j in 0 until stepsJson.length()) {
                 val s = stepsJson.optJSONObject(j) ?: continue
-                steps.add(DriverAccessibilityService.Step(s.optInt("x"), s.optInt("y"), s.optLong("hold", 90), s.optLong("delay", 350)))
+                steps.add(DriverAccessibilityService.Step(s.optInt("x"), s.optInt("y"), s.optLong("hold", 90), s.optLong("delay", 350), if (s.has("endX")) s.optInt("endX") else null, if (s.has("endY")) s.optInt("endY") else null))
             }
             if (steps.isNotEmpty()) routes.add(SavedRoute(obj.optLong("id"), obj.optString("name", "Маршрут"), steps))
         }
