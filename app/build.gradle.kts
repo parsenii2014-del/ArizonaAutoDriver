@@ -11,8 +11,8 @@ android {
         applicationId = "com.memostore.arizonaautodriver"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.1.3"
+        versionCode = 5
+        versionName = "0.2.0"
     }
 
     compileOptions {
@@ -26,7 +26,6 @@ android {
 
     buildTypes {
         getByName("release") {
-            // Debug signing is used only for convenient sideload testing.
             signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = false
         }
