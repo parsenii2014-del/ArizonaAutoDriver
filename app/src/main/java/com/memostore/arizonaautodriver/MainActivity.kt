@@ -17,7 +17,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 class MainActivity : Activity() {
-    data class SavedRoute(val id: Long, var name: String, val steps: List<DriverAccessibilityService.Step>)
+    data class SavedRoute(val id: Long, var name: String, var steps: List<DriverAccessibilityService.Step>)
 
     private val bg = Color.rgb(12, 9, 21)
     private val panel = Color.rgb(28, 22, 43)
@@ -51,7 +51,16 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (::body.isInitialized && tab == 2) showTab(2)
+        if (::body.isInitialized) {
+            loadRoutes()
+            showTab(tab)
+        }
+    }
+
+    @Deprecated("Deprecated in Android API")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 701 && resultCode == RESULT_OK && data?.data != null) importRoute(data.data!!)
     }
 
     private fun showTab(value: Int) {
@@ -212,6 +221,21 @@ class MainActivity : Activity() {
         body.addView(text("Мои маршруты", 27f, Color.WHITE, true))
         space(body, 7)
         body.addView(text("Сохранённые демо хранятся на этом устройстве.", 14f, muted, false))
+        space(body, 12)
+        val fileActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val importButton = action("↓  ИМПОРТ", Color.rgb(65, 51, 84), 46)
+        importButton.setOnClickListener {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "application/json"
+            }
+            startActivityForResult(intent, 701)
+        }
+        val exportAll = action("↑  ЭКСПОРТ ВСЕХ", Color.rgb(65, 51, 84), 46)
+        exportAll.setOnClickListener { exportAllRoutes() }
+        fileActions.addView(importButton, LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginEnd = dp(5) })
+        fileActions.addView(exportAll, LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginStart = dp(5) })
+        body.addView(fileActions)
         space(body, 18)
         if (routes.isEmpty()) {
             val empty = card()
@@ -237,11 +261,17 @@ class MainActivity : Activity() {
                 select.setOnClickListener { selectedRoute = route.id; showTab(1) }
                 val rename = action("ИМЯ", Color.rgb(65, 51, 84), 43)
                 rename.setOnClickListener { renameRoute(route) }
+                val edit = action("ШАГИ", Color.rgb(65, 51, 84), 43)
+                edit.setOnClickListener { editRouteSteps(route) }
+                val export = action("ЭКСПОРТ", Color.rgb(65, 51, 84), 43)
+                export.setOnClickListener { exportRoute(route) }
                 val delete = action("УДАЛИТЬ", Color.rgb(91, 43, 57), 43)
                 delete.setOnClickListener { deleteRoute(route) }
-                actions.addView(select, LinearLayout.LayoutParams(0, dp(43), 1f).apply { marginEnd = dp(4) })
-                actions.addView(rename, LinearLayout.LayoutParams(0, dp(43), .65f).apply { marginStart = dp(3); marginEnd = dp(3) })
-                actions.addView(delete, LinearLayout.LayoutParams(0, dp(43), .9f).apply { marginStart = dp(4) })
+                actions.addView(select, LinearLayout.LayoutParams(0, dp(43), 1f).apply { marginEnd = dp(3) })
+                actions.addView(rename, LinearLayout.LayoutParams(0, dp(43), .7f).apply { marginStart = dp(2); marginEnd = dp(2) })
+                actions.addView(edit, LinearLayout.LayoutParams(0, dp(43), .7f).apply { marginStart = dp(2); marginEnd = dp(2) })
+                actions.addView(export, LinearLayout.LayoutParams(0, dp(43), .85f).apply { marginStart = dp(2); marginEnd = dp(2) })
+                actions.addView(delete, LinearLayout.LayoutParams(0, dp(43), .8f).apply { marginStart = dp(3) })
                 item.addView(actions)
                 space(body, 10)
                 body.addView(item)
@@ -251,6 +281,103 @@ class MainActivity : Activity() {
         val back = action("+  НОВАЯ ЗАПИСЬ", purple, 52)
         back.setOnClickListener { showTab(0) }
         body.addView(back, full())
+    }
+
+    private fun editRouteSteps(route: SavedRoute) {
+        val editor = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(8)) }
+        val fields = mutableListOf<List<EditText>>()
+        route.steps.forEachIndexed { i, step ->
+            editor.addView(text("ШАГ ${i + 1}", 12f, purple, true))
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            fun input(v: String, hintText: String): EditText = EditText(this).apply {
+                setText(v); hint = hintText; textSize = 12f; setTextColor(Color.WHITE)
+                setHintTextColor(muted); inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_SIGNED
+                setSingleLine(true)
+            }
+            val x = input(step.x.toString(), "X")
+            val y = input(step.y.toString(), "Y")
+            val hold = input(step.holdMs.toString(), "Удержание")
+            val delay = input(step.delayMs.toString(), "Пауза")
+            row.addView(x, LinearLayout.LayoutParams(0, dp(48), 1f))
+            row.addView(y, LinearLayout.LayoutParams(0, dp(48), 1f))
+            row.addView(hold, LinearLayout.LayoutParams(0, dp(48), 1.2f))
+            row.addView(delay, LinearLayout.LayoutParams(0, dp(48), 1.2f))
+            editor.addView(row)
+            fields.add(listOf(x, y, hold, delay))
+        }
+        val scroll = ScrollView(this).apply { addView(editor) }
+        AlertDialog.Builder(this).setTitle("Редактор шагов").setView(scroll)
+            .setNegativeButton("Отмена", null)
+            .setPositiveButton("Сохранить") { _, _ ->
+                route.steps = fields.mapIndexed { i, f ->
+                    val old = route.steps[i]
+                    DriverAccessibilityService.Step(
+                        f[0].text.toString().toIntOrNull() ?: old.x,
+                        f[1].text.toString().toIntOrNull() ?: old.y,
+                        (f[2].text.toString().toLongOrNull() ?: old.holdMs).coerceIn(40L, 10000L),
+                        (f[3].text.toString().toLongOrNull() ?: old.delayMs).coerceIn(0L, 30000L)
+                    )
+                }
+                saveRoutes(); showTab(1)
+            }.show()
+    }
+
+    private fun exportRoute(route: SavedRoute) {
+        val steps = JSONArray()
+        route.steps.forEach { steps.put(it.json()) }
+        val json = JSONObject().put("format", "ArizonaAutoDriverRoute").put("version", 1)
+            .put("name", route.name).put("steps", steps).toString(2)
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "application/json"
+            putExtra(Intent.EXTRA_SUBJECT, route.name)
+            putExtra(Intent.EXTRA_TEXT, json)
+        }
+        startActivity(Intent.createChooser(send, "Экспорт маршрута"))
+    }
+
+    private fun exportAllRoutes() {
+        if (routes.isEmpty()) { toast("Нет маршрутов для экспорта"); return }
+        val all = JSONArray()
+        routes.forEach { route ->
+            val steps = JSONArray()
+            route.steps.forEach { steps.put(it.json()) }
+            all.put(JSONObject().put("name", route.name).put("steps", steps))
+        }
+        val json = JSONObject().put("format", "ArizonaAutoDriverBackup").put("version", 1).put("routes", all).toString(2)
+        val send = Intent(Intent.ACTION_SEND).apply { type = "application/json"; putExtra(Intent.EXTRA_TEXT, json) }
+        startActivity(Intent.createChooser(send, "Экспорт библиотеки"))
+    }
+
+    private fun importRoute(uri: android.net.Uri) {
+        try {
+            val raw = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: error("Файл пуст")
+            val obj = JSONObject(raw)
+            val imported = mutableListOf<SavedRoute>()
+            val multi = obj.optJSONArray("routes")
+            if (multi != null) {
+                for (i in 0 until multi.length()) parseImportedRoute(multi.optJSONObject(i) ?: continue)?.let { imported.add(it) }
+            } else parseImportedRoute(obj)?.let { imported.add(it) }
+            if (imported.isEmpty()) { toast("В файле не найдено маршрутов"); return }
+            imported.forEach { routes.add(0, it) }
+            selectedRoute = imported.first().id
+            saveRoutes(); showTab(1)
+            toast("Импортировано маршрутов: ${imported.size}")
+        } catch (e: Exception) { toast("Не удалось импортировать: ${e.message ?: "ошибка файла"}") }
+    }
+
+    private fun parseImportedRoute(obj: JSONObject): SavedRoute? {
+        val array = obj.optJSONArray("steps") ?: return null
+        val steps = mutableListOf<DriverAccessibilityService.Step>()
+        for (i in 0 until array.length()) {
+            val s = array.optJSONObject(i) ?: continue
+            steps.add(DriverAccessibilityService.Step(
+                s.optInt("x"), s.optInt("y"),
+                s.optLong("hold", 90L).coerceIn(40L, 10000L),
+                s.optLong("delay", 350L).coerceIn(0L, 30000L)
+            ))
+        }
+        if (steps.isEmpty()) return null
+        return SavedRoute(System.currentTimeMillis() + routes.size, obj.optString("name", "Импортированный маршрут"), steps)
     }
 
     private fun renameRoute(route: SavedRoute) {
