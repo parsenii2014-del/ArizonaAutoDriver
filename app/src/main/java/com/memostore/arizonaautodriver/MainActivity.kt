@@ -94,7 +94,7 @@ class MainActivity : Activity() {
         val recordCard = card()
         recordCard.addView(text("СОЗДАТЬ НОВЫЙ МАРШРУТ", 14f, Color.WHITE, true))
         space(recordCard, 6)
-        recordCard.addView(text("Запись фиксирует клики, которые Android передаёт службе специальных возможностей. Не все игровые касания доступны для чтения.", 13f, muted, false))
+        recordCard.addView(text("После старта появится плавающая кнопка STOP + SAVE поверх игры. Сохраняются события, которые Android передаёт службе; доступность игровых касаний зависит от самой игры.", 13f, muted, false))
         space(recordCard, 13)
         val start = action(if (recording) "●  ЗАПИСЬ УЖЕ ИДЁТ" else "●  НАЧАТЬ ЗАПИСЬ", purple, 54)
         start.isEnabled = !recording
