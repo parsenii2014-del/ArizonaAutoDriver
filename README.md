@@ -1,22 +1,25 @@
 # Arizona AutoDriver
 
-Android app for saving and replaying supported accessibility click events.
+Android utility for building, managing and replaying accessibility-based action routes.
 
-## Current version
-0.3.0 — dark dashboard, route library, local route storage, rename/delete, playback, pause/resume, stop and repeat loop.
+## Version 0.4.0
+- Dark purple dashboard with Home, Routes and Settings tabs.
+- Floating **STOP + SAVE** control while recording.
+- Local route library with rename, delete and selection.
+- Route step editor: edit coordinates, hold duration and delay; add taps or swipes; reorder and remove steps.
+- Playback with pause, resume, stop and repeat loop.
+- JSON import/export for a route or the complete library.
+- Route playback uses Android AccessibilityService gesture dispatch.
 
-## Build APK
-Every push to `main` starts the **Android APK** GitHub Actions workflow. Download `ArizonaAutoDriver-release` from the completed run's Artifacts.
+## Install and configure
+1. Install the APK from the latest successful **Android APK** GitHub Actions run.
+2. Open Settings in the app and enable Arizona AutoDriver under Android Accessibility settings.
+3. Return to the app and tap **Start recording**.
+4. Switch to the target app. The floating **STOP + SAVE** control remains available on top.
+5. Tap it to save the captured route. Choose the route in the library and press **Repeat** to play it.
 
-## Setup
-1. Install the APK.
-2. Open the app and go to Settings.
-3. Enable Arizona AutoDriver in Android Accessibility settings.
-4. Return to the app, start recording, switch to the target app and perform actions.
-5. Return to Arizona AutoDriver and stop recording. Captured events are saved locally.
-6. Select a saved route and start playback.
+## Recording behavior
+The current recorder stores accessibility click, selection and long-click events exposed by the target app. It does not silently intercept or replace raw touchscreen input. Some games draw their entire interface in a custom surface and expose no accessibility click events; in that case the recording may be empty. The editor can still create tap and swipe steps manually. Playback dispatches the stored gesture coordinates through Android's accessibility API.
 
-## Important recording limitation
-Android AccessibilityService does not receive every raw touchscreen contact in other apps. This version records accessibility click/selection events exposed by the target app and replays their screen-center coordinates. Games rendered through a custom surface often do not expose those events, so a recording may contain no actions. The app reports this rather than saving a fake route. Full raw-touch capture in arbitrary games is not guaranteed by this non-root implementation.
-
-Playback uses Android's official accessibility gesture API. It does not bypass anti-cheat or game protections. Use only where permitted by the game's rules.
+## Build
+Pushes to `main` trigger the **Android APK** workflow. The artifact is named `ArizonaAutoDriver-release`.
