@@ -52,6 +52,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (::body.isInitialized) {
+            recording = DriverAccessibilityService.instance?.isRecording() == true
             loadRoutes()
             showTab(tab)
         }
